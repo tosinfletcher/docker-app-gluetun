@@ -1,0 +1,78 @@
+services:
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    restart: always
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+    # Ports move here because qBittorrent is using Gluetun's network
+    ports:
+      # - "8080:8080" # Local access to qBit Web UI (optional if using Traefik)
+      - "8000:8000" # Gluetun Control Server
+    environment:
+      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
+      - VPN_TYPE=${VPN_TYPE}
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}
+      - SERVER_COUNTRIES=${SERVER_COUNTRIES}
+      - VPN_PORT_FORWARDING=${VPN_PORT_FORWARDING}
+      - VPN_PORT_FORWARDING_PROVIDER=${VPN_PORT_FORWARDING_PROVIDER}
+
+      # --- DNS PROXY CONFIG (The Fix) ---
+      - DNS_ADDRESS=192.168.0.10
+      - DNS_UPSTREAM_RESOLVER_TYPE=plain
+      - DNS_UPSTREAM_PLAIN_ADDRESSES=192.168.0.10:53
+      - DNS_KEEP_NAMESERVER=off
+      - DNS_UPDATE_PERIOD=0
+      - DOT=off
+      - BLOCK_IPV6=true
+
+      # --- FIREWALL HOLES ---
+      # 192.168.0.0/24: Allows access to AdGuard Home & LAN
+      # 172.18.0.0/16: Replace with your actual 'proxy' network subnet for Traefik
+      - FIREWALL_OUTBOUND_SUBNETS=192.168.0.10/32,172.18.0.0/16
+
+      # --- CONTROL SERVER ---
+      - HTTP_CONTROL_SERVER_ADDRESS=0.0.0.0:8000
+      - HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE={"auth":"basic","username":"${GTN_USERNAME}","password":"${GTN_PASSWORD}"}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- https://1.1.1.1 || exit 1"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+
+    labels:
+      - "traefik.enable=true"
+
+      # qBittorrent Labels
+      - "traefik.http.routers.qbittorrent.rule=Host(`qbittorrent.tosinfletcher.com`)"
+      - "traefik.http.routers.qbittorrent.entrypoints=https"
+      - "traefik.http.routers.qbittorrent.tls=true"
+      - "traefik.http.routers.qbittorrent.tls.certresolver=cloudflare"
+      - "traefik.http.routers.qbittorrent.service=qbittorrent"
+      - "traefik.http.services.qbittorrent.loadbalancer.server.port=8080"
+
+      # SearXNG Labels
+      - "traefik.http.routers.searxng.rule=Host(`searxng.tosinfletcher.com`)"
+      - "traefik.http.routers.searxng.entrypoints=https"
+      - "traefik.http.routers.searxng.tls=true"
+      - "traefik.http.routers.searxng.tls.certresolver=cloudflare"
+      - "traefik.http.routers.searxng.service=searxng"
+      - "traefik.http.services.searxng.loadbalancer.server.port=8181"
+
+      # Networking
+      - "traefik.docker.network=proxy"
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
