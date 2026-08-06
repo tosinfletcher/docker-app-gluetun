@@ -60,14 +60,6 @@ services:
       - "traefik.http.routers.qbittorrent.service=qbittorrent"
       - "traefik.http.services.qbittorrent.loadbalancer.server.port=8080"
 
-      # SearXNG Labels
-      - "traefik.http.routers.searxng.rule=Host(`searxng.tosinfletcher.com`)"
-      - "traefik.http.routers.searxng.entrypoints=https"
-      - "traefik.http.routers.searxng.tls=true"
-      - "traefik.http.routers.searxng.tls.certresolver=cloudflare"
-      - "traefik.http.routers.searxng.service=searxng"
-      - "traefik.http.services.searxng.loadbalancer.server.port=8181"
-
       # Networking
       - "traefik.docker.network=proxy"
     networks:

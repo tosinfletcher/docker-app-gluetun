@@ -70,12 +70,6 @@ pipeline {
                         build job: 'build-docker-app-qbittorrent', wait: true, propagate: true
                     }
                 }
-                stage('Trigger SearXNG') {
-                    steps {
-                        echo "[+] Triggering SearXNG job..."
-                        build job: 'build-docker-app-searxng', wait: true, propagate: true
-                    }
-                }
             }
         }
 
