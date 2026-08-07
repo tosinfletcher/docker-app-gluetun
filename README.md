@@ -1,6 +1,6 @@
 # docker-app-gluetun
 
-This project is a Docker-based VPN client configuration using the [qmcgaw/gluetun](https://hub.docker.com/r/qmcgaw/gluetun) Docker image. It's designed to provide secure VPN connectivity for other services running in the same Docker network, particularly for applications like qBittorrent, SearXNG, and others that require VPN protection.
+This project is a Docker-based VPN client configuration using the [qmcgaw/gluetun](https://hub.docker.com/r/qmcgaw/gluetun) Docker image. It's designed to provide secure VPN connectivity for other services running in the same Docker network, particularly for applications like qBittorrent and others that require VPN protection.
 
 ## Overview
 
@@ -38,7 +38,6 @@ The service is configured using environment variables defined in the `.env` file
 
 This Gluetun VPN is designed to be used by other services in the same Docker network, particularly:
 - qBittorrent (accessed via `qbittorrent.tosinfletcher.com`)
-- SearXNG (accessed via `searxng.tosinfletcher.com`)
 
 ## Security Features
 
@@ -79,8 +78,7 @@ The container includes a health check that verifies connectivity to `1.1.1.1` (C
 
 This Gluetun service is integrated with Traefik for reverse proxying:
 - qBittorrent is accessible via `qbittorrent.tosinfletcher.com`
-- SearXNG is accessible via `searxng.tosinfletcher.com`
-- Both services use HTTPS with Cloudflare certificate resolver
+- It uses HTTPS with Cloudflare certificate resolver
 
 ## Resources
 
