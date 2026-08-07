@@ -14,10 +14,8 @@ services:
         reservations:
           memory: 128M
     # Ports move here because qBittorrent is using Gluetun's network
-    ports:
+    # ports:
       # - "8080:8080" # Local access to qBit Web UI (optional if using Traefik)
-      - "8000:8000" # Gluetun Control Server
-      - "8181:8181"
     environment:
       - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
       - VPN_TYPE=${VPN_TYPE}
