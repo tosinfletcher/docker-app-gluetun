@@ -64,10 +64,10 @@ pipeline {
 
         stage('Trigger Downstream Deploys') {
             parallel {
-                stage('Trigger qBittorrent') {
+                stage('Trigger Media Stack') {
                     steps {
-                        echo "[+] Triggering qBittorrent job..."
-                        build job: 'build-docker-app-qbittorrent', wait: true, propagate: true
+                        echo "[+] Triggering media stack job..."
+                        build job: 'build-docker-app-media-stack', wait: true, propagate: true
                     }
                 }
             }

@@ -80,6 +80,19 @@ This Gluetun service is integrated with Traefik for reverse proxying:
 - qBittorrent is accessible via `qbittorrent.tosinfletcher.com`
 - It uses HTTPS with Cloudflare certificate resolver
 
+## CI/CD Pipeline
+
+This project is deployed automatically via a Jenkins pipeline that ensures high availability and network integrity before updating dependent services.
+
+### Workflow
+1. **Deployment**: Pulls the latest images and recreates the Gluetun container using Docker Compose.
+2. **VPN Verification**: The pipeline waits for the VPN tunnel to establish by verifying that the public IP is reachable via `ifconfig.me`.
+3. **Health Check**: Performs a final status check on the `gluetun` container using `docker inspect`.
+4. **Downstream Trigger**: Once verified healthy, it automatically triggers the deployment of the Media Stack (`build-docker-app-media-stack`).
+
+### Notifications
+Deployment status (Success/Failure) is reported in real-time via configured webhooks to provide immediate visibility into the network layer's health.
+
 ## Resources
 
 - [qmcgaw/gluetun Docker Image](https://hub.docker.com/r/qmcgaw/gluetun)
