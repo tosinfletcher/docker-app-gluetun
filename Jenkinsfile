@@ -95,7 +95,8 @@ pipeline {
     post {
         always {
             echo 'Pipeline finished. Cleaning up workspace...'
-            // Clean workspace to remove sensitive .env files pulled from credentials
+            // Remove sensitive .env injected from credentials, then wipe the workspace
+            sh 'rm -f .env'
             cleanWs()
         }
         success {

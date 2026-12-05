@@ -35,11 +35,12 @@ network names, resource limits — must come from `.env` via `${VAR}` or
 
 ## Comments style
 
-- Keep comments minimal — no inline explanatory prose in
-  `docker-compose.yaml` or `.env.example`. Section markers plus the
-  one-line non-obvious safety notes (`FIREWALL_OUTBOUND_SUBNETS` must
-  include the DNS server /32; auth value must stay raw unescaped JSON) are
-  the maximum. Everything else belongs in `README.md`, not in config files.
+- Do not add unnecessary inline comment explanations to any committed file
+  (`docker-compose.yaml`, `.env.example`, `Jenkinsfile`, etc.). If a line is
+  self-explanatory, it gets no comment. Section markers plus the one-line
+  non-obvious safety notes (`FIREWALL_OUTBOUND_SUBNETS` must include the DNS
+  server /32; auth value must stay raw unescaped JSON) are the maximum.
+  Everything else belongs in `README.md`, not in config files.
 
 ## Files
 
