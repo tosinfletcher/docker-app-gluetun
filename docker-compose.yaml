@@ -1,7 +1,7 @@
 services:
   gluetun:
     image: qmcgaw/gluetun:latest
-    container_name: gluetun
+    container_name: ${CONTAINER_NAME:-gluetun}
     restart: always
     cap_add:
       - NET_ADMIN
@@ -10,37 +10,32 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: ${MEM_LIMIT:-512M}
         reservations:
-          memory: 128M
-    # Ports move here because qBittorrent is using Gluetun's network
+          memory: ${MEM_RESERVATION:-128M}
+    # qBittorrent shares Gluetun's network — publish its ports here
     # ports:
-      # - "8080:8080" # Local access to qBit Web UI (optional if using Traefik)
+      # - "8080:8080"
     environment:
       - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
       - VPN_TYPE=${VPN_TYPE}
       - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
       - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}
       - SERVER_COUNTRIES=${SERVER_COUNTRIES}
-      - VPN_PORT_FORWARDING=${VPN_PORT_FORWARDING}
-      - VPN_PORT_FORWARDING_PROVIDER=${VPN_PORT_FORWARDING_PROVIDER}
+      - VPN_PORT_FORWARDING=${VPN_PORT_FORWARDING:-off}
+      - VPN_PORT_FORWARDING_PROVIDER=${VPN_PORT_FORWARDING_PROVIDER:-}
 
-      # --- DNS PROXY CONFIG (The Fix) ---
-      - DNS_ADDRESS=192.168.0.10
-      - DNS_UPSTREAM_RESOLVER_TYPE=plain
-      - DNS_UPSTREAM_PLAIN_ADDRESSES=192.168.0.10:53
-      - DNS_KEEP_NAMESERVER=off
-      - DNS_UPDATE_PERIOD=0
-      - DOT=off
-      - BLOCK_IPV6=true
+      # --- DNS (forward to local resolver) ---
+      - DNS_UPSTREAM_RESOLVER_TYPE=${DNS_UPSTREAM_RESOLVER_TYPE:-plain}
+      - DNS_UPSTREAM_PLAIN_ADDRESSES=${DNS_SERVER}:${DNS_PORT:-53}
+      - DNS_UPDATE_PERIOD=${DNS_UPDATE_PERIOD:-0}
+      - BLOCK_IPV6=${BLOCK_IPV6:-true}
 
-      # --- FIREWALL HOLES ---
-      # 192.168.0.0/24: Allows access to AdGuard Home & LAN
-      # 172.18.0.0/16: Replace with your actual 'proxy' network subnet for Traefik
-      - FIREWALL_OUTBOUND_SUBNETS=192.168.0.10/32,172.18.0.0/16
+      # --- FIREWALL HOLES (include ${DNS_SERVER}/32 + Traefik network subnet) ---
+      - FIREWALL_OUTBOUND_SUBNETS=${FIREWALL_OUTBOUND_SUBNETS}
 
-      # --- CONTROL SERVER ---
-      - HTTP_CONTROL_SERVER_ADDRESS=0.0.0.0:8000
+      # --- CONTROL SERVER (auth value must stay raw unescaped JSON) ---
+      - HTTP_CONTROL_SERVER_ADDRESS=${HTTP_CONTROL_SERVER_ADDRESS:-0.0.0.0:8000}
       - HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE={"auth":"basic","username":"${GTN_USERNAME}","password":"${GTN_PASSWORD}"}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- https://1.1.1.1 || exit 1"]
@@ -51,19 +46,19 @@ services:
     labels:
       - "traefik.enable=true"
 
-      # qBittorrent Labels
-      - "traefik.http.routers.qbittorrent.rule=Host(`qbittorrent.tosinfletcher.com`)"
-      - "traefik.http.routers.qbittorrent.entrypoints=https"
-      - "traefik.http.routers.qbittorrent.tls=true"
-      - "traefik.http.routers.qbittorrent.tls.certresolver=cloudflare"
+      # qBittorrent router
+      - "traefik.http.routers.qbittorrent.rule=Host(`${QBITTORRENT_HOST}`)"
+      - "traefik.http.routers.qbittorrent.entrypoints=${TRAEFIK_ENTRYPOINT:-https}"
+      - "traefik.http.routers.qbittorrent.tls=${TRAEFIK_TLS:-true}"
+      - "traefik.http.routers.qbittorrent.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-cloudflare}"
       - "traefik.http.routers.qbittorrent.service=qbittorrent"
-      - "traefik.http.services.qbittorrent.loadbalancer.server.port=8080"
+      - "traefik.http.services.qbittorrent.loadbalancer.server.port=${QBITTORRENT_PORT:-8080}"
 
-      # Networking
-      - "traefik.docker.network=proxy"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-proxy}"
     networks:
       - proxy
 
 networks:
   proxy:
+    name: ${TRAEFIK_NETWORK:-proxy}
     external: true

@@ -1,101 +1,127 @@
 # docker-app-gluetun
 
-This project is a Docker-based VPN client configuration using the [qmcgaw/gluetun](https://hub.docker.com/r/qmcgaw/gluetun) Docker image. It's designed to provide secure VPN connectivity for other services running in the same Docker network, particularly for applications like qBittorrent and others that require VPN protection.
+[Gluetun](https://github.com/qdm12/gluetun) running as a VPN gateway for qBittorrent.
+The qBittorrent container (deployed with the media stack) shares Gluetun's network
+namespace, so all of its traffic exits through the WireGuard tunnel, and its Web UI
+is routed back out through Traefik on this container's network.
+
+Everything environment-specific is parameterized via `.env` — see
+[.env.example](.env.example). No values are hardcoded in the compose file.
 
 ## Overview
 
-This Docker Compose configuration sets up a Gluetun VPN container that:
-- Uses WireGuard VPN protocol with ProtonVPN service provider
-- Provides secure network connectivity for other services
-- Includes DNS proxy configuration
-- Integrates with Traefik for reverse proxying
-- Configures firewall rules for secure access
+| Item | Value |
+|---|---|
+| Image | `qmcgaw/gluetun:latest` |
+| VPN protocol | WireGuard (any gluetun-supported provider) |
+| qBittorrent route | `https://${QBITTORRENT_HOST}` → `gluetun:8080` |
+| Control server | `http://gluetun:8000` (internal to the Traefik network, Basic auth) |
+| Networks | `proxy` (external — Traefik ingress) |
+| DNS | Built-in DNS server forwarding plain DNS to `${DNS_SERVER}:53` |
+
+## Setup
+
+1. Create (or reuse) the external Docker network used by Traefik:
+   ```bash
+   docker network create proxy   # or set TRAEFIK_NETWORK to an existing network
+   ```
+2. Copy the template and fill in the REQUIRED block:
+   ```bash
+   cp .env.example .env
+   ```
+3. Start the stack:
+   ```bash
+   docker compose up -d
+   ```
+4. Verify the tunnel is up:
+   ```bash
+   docker compose logs gluetun | grep -i server
+   docker exec gluetun wget -qO- ifconfig.me/ip
+   ```
+5. Attach qBittorrent with `network_mode: "service:gluetun"` (see the media stack)
+   and open `https://${QBITTORRENT_HOST}` through Traefik.
 
 ## Configuration
 
-The service is configured using environment variables defined in the `.env` file:
+### Required `.env` variables
 
-### VPN Settings
-- **VPN Service Provider**: ProtonVPN (WireGuard)
-- **VPN Type**: WireGuard
-- **Private Key**: Configured via environment variable
-- **WireGuard Addresses**: 10.2.0.2/32
-- **Server Countries**: Netherlands
+| Variable | Description |
+|---|---|
+| `VPN_SERVICE_PROVIDER` | Provider slug, e.g. `protonvpn` (see gluetun docs) |
+| `VPN_TYPE` | `wireguard` or `openvpn` |
+| `WIREGUARD_PRIVATE_KEY` | WireGuard private key from your provider |
+| `WIREGUARD_ADDRESSES` | WireGuard tunnel address, e.g. `10.71.242.8/32` |
+| `SERVER_COUNTRIES` | VPN server selection, e.g. `Sweden` |
+| `DNS_SERVER` | IP of your local resolver (AdGuard Home / Pi-hole); Gluetun forwards plain DNS to it |
+| `FIREWALL_OUTBOUND_SUBNETS` | CIDRs allowed through the VPN firewall — **must include `${DNS_SERVER}/32`** plus every LAN/Docker subnet that must reach this container (e.g. the Traefik network subnet) |
+| `QBITTORRENT_HOST` | Hostname of the Traefik route for the qBittorrent Web UI |
+| `GTN_USERNAME` / `GTN_PASSWORD` | Basic-auth credentials for the Gluetun control server |
 
-### Authentication
-- **Control Server Username**: Configured via environment variable
-- **Control Server Password**: Configured via environment variable
+### Optional overrides (defaults live in `docker-compose.yaml`)
 
-### Network Configuration
-- **Ports**: 
-  - 8000: Gluetun Control Server (for managing VPN connections)
-- **Network**: Uses Docker network `proxy` (external network)
-- **Firewall Holes**: 
-  - 192.168.0.10/32 (for LAN access)
-  - 172.18.0.0/16 (for Traefik proxy network)
+| Variable | Default | Description |
+|---|---|---|
+| `TRAEFIK_NETWORK` | `proxy` | Name of the external Traefik network |
+| `TRAEFIK_CERT_RESOLVER` | `cloudflare` | Traefik certificate resolver |
+| `TRAEFIK_ENTRYPOINT` | `https` | Traefik entrypoint |
+| `TRAEFIK_TLS` | `true` | Enable TLS on the router |
+| `QBITTORRENT_PORT` | `8080` | Container port of the qBittorrent Web UI |
+| `DNS_PORT` | `53` | DNS port on `${DNS_SERVER}` |
+| `CONTAINER_NAME` | `gluetun` | Container name (used by `network_mode` joins and the pipeline) |
+| `MEM_LIMIT` / `MEM_RESERVATION` | `512M` / `128M` | Memory limits |
+| `HTTP_CONTROL_SERVER_ADDRESS` | `0.0.0.0:8000` | Control server listen address |
+| `DNS_UPSTREAM_RESOLVER_TYPE` | `plain` | `plain`, `dot`, or `doh` |
+| `DNS_UPDATE_PERIOD` | `0` | Block-list update period (`0` = disabled) |
+| `BLOCK_IPV6` | `true` | Block IPv6 inside the container |
+| `VPN_PORT_FORWARDING` | `off` | Enable port forwarding (provider support required) |
+| `VPN_PORT_FORWARDING_PROVIDER` | — | Provider used for port forwarding |
 
-## Services Using This VPN
+## Control server
 
-This Gluetun VPN is designed to be used by other services in the same Docker network, particularly:
-- qBittorrent (accessed via `qbittorrent.tosinfletcher.com`)
+Reachable from containers on the Traefik network at `http://gluetun:8000`
+(not published to the host):
 
-## Security Features
+```bash
+docker exec <any-container-on-proxy> wget -qO- \
+  --header "Authorization: Basic $(printf '%s:%s' "$GTN_USERNAME" "$GTN_PASSWORD" | base64)" \
+  http://gluetun:8000/v1/version
+```
 
-- Uses WireGuard protocol for secure VPN connectivity
-- DNS proxy configuration with specific upstream resolvers
-- Firewall rules to control outbound connections
-- Authentication for the Gluetun control server
-- IPv6 blocking for enhanced privacy
-- Health checks to ensure VPN connectivity
+The auth config (`HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE`) is strict JSON —
+do not add backslash-escaped quotes or gluetun will crash-loop with
+`missing code for authentication method:`.
 
-## Environment Variables
+## Deployment (Jenkins)
 
-The following environment variables are used in the configuration:
+`Jenkinsfile` deploys this stack:
 
-- `VPN_SERVICE_PROVIDER`: VPN service provider (e.g., protonvpn)
-- `VPN_TYPE`: VPN type (e.g., wireguard)
-- `WIREGUARD_PRIVATE_KEY`: WireGuard private key for authentication
-- `WIREGUARD_ADDRESSES`: WireGuard addresses
-- `SERVER_COUNTRIES`: Countries for VPN server selection
-- `VPN_PORT_FORWARDING`: Enable port forwarding
-- `VPN_PORT_FORWARDING_PROVIDER`: Port forwarding provider
-- `GTN_USERNAME`: Username for Gluetun control server
-- `GTN_PASSWORD`: Password for Gluetun control server
+1. **Checkout** — `deleteDir()` + git checkout (`github-access-token`).
+2. **Deploy** — copies the **Secret file** credential `gluetun-env-file` to
+   `.env`, then `docker compose pull` and
+   `up -d --remove-orphans --force-recreate`.
+3. **Verify VPN Health** — waits up to 60 s for `ifconfig.me/ip` to answer
+   inside the container (proves traffic exits the tunnel).
+4. **Trigger Downstream Deploys** — runs `build-docker-app-media-stack`
+   (the stack that joins this container's network namespace).
+5. **Post-Deploy Check** — `docker inspect` must report `running`; success or
+   failure is posted to Pumble via the `jenkins-job-webhook-url` credential.
 
-## Usage
+Because the workspace is wiped each build, **every variable the stack needs
+must exist in the `gluetun-env-file` credential** — new variables added to
+`.env.example` must be mirrored there before the next deploy.
 
-1. Set up the external Docker network `proxy`
-2. Configure the `.env` file with your VPN credentials
-3. Run `docker-compose up -d` to start the Gluetun service
-4. Access the Gluetun control server at `http://localhost:8000`
-5. Configure other services to use this network for VPN connectivity
+## Troubleshooting
 
-## Health Checks
-
-The container includes a health check that verifies connectivity to `1.1.1.1` (Cloudflare DNS) every minute to ensure the VPN connection is active.
-
-## Integration with Traefik
-
-This Gluetun service is integrated with Traefik for reverse proxying:
-- qBittorrent is accessible via `qbittorrent.tosinfletcher.com`
-- It uses HTTPS with Cloudflare certificate resolver
-
-## CI/CD Pipeline
-
-This project is deployed automatically via a Jenkins pipeline that ensures high availability and network integrity before updating dependent services.
-
-### Workflow
-1. **Deployment**: Pulls the latest images and recreates the Gluetun container using Docker Compose.
-2. **VPN Verification**: The pipeline waits for the VPN tunnel to establish by verifying that the public IP is reachable via `ifconfig.me`.
-3. **Health Check**: Performs a final status check on the `gluetun` container using `docker inspect`.
-4. **Downstream Trigger**: Once verified healthy, it automatically triggers the deployment of the Media Stack (`build-docker-app-media-stack`).
-
-### Notifications
-Deployment status (Success/Failure) is reported in real-time via configured webhooks to provide immediate visibility into the network layer's health.
+| Symptom | Cause / fix |
+|---|---|
+| Crash loop: `panic: missing code for authentication method:` | Auth JSON was passed with escaped quotes (`{\"auth\"...}`); it must be raw JSON |
+| Warnings about `DNS_ADDRESS` / `DOT` / `DNS_KEEP_NAMESERVER` | Obsolete retro env keys removed in current gluetun; use `DNS_UPSTREAM_PLAIN_ADDRESSES` + `DNS_UPSTREAM_RESOLVER_TYPE=plain` |
+| Container healthy but DNS resolution fails through VPN | `FIREWALL_OUTBOUND_SUBNETS` is missing `${DNS_SERVER}/32` or the Traefik network subnet |
+| `required variable ... is missing` on `docker compose up` | Key absent from `.env` (locally) or from the `gluetun-env-file` Jenkins credential |
+| VPN never establishes | Provider/key mismatch in `VPN_SERVICE_PROVIDER` / `WIREGUARD_*`; check `docker compose logs gluetun` |
 
 ## Resources
 
-- [qmcgaw/gluetun Docker Image](https://hub.docker.com/r/qmcgaw/gluetun)
-- [WireGuard VPN](https://www.wireguard.com/)
-- [ProtonVPN](https://protonvpn.com/)
+- [qmcgaw/gluetun](https://github.com/qdm12/gluetun) — image & provider docs
+- [WireGuard](https://www.wireguard.com/)
 - [Traefik](https://traefik.io/)
