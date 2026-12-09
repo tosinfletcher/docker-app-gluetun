@@ -1,91 +1,62 @@
+@Library('tosinlab-jenkinslib') _
+
 pipeline {
     agent any
+
+    options {
+        skipDefaultCheckout()
+    }
 
     parameters {
         string(name: 'BRANCH_NAME', defaultValue: 'main', description: 'Branch to deploy')
     }
 
     environment {
-        JENKINS_JOB_WEBHOOK_URL = credentials('jenkins-job-webhook-url')
-        // Set COMPOSE_PROJECT_NAME to avoid conflicts in other compose projects run nearby
-        COMPOSE_PROJECT_NAME = 'docker-app-gluetun'
-        // Define the compose file path relative to the workspace root
-        COMPOSE_FILE = 'docker-compose.yaml'
-    }
-
-    options {
-        // Prevent the first automatic checkout
-        skipDefaultCheckout()
+        APP_NAME = 'docker-app-gluetun'
     }
 
     stages {
         stage('Checkout') {
             steps {
-                deleteDir() // clean start to avoid partial git dirs
-                checkout scm
+                checkoutRepo(repo: env.APP_NAME)
             }
         }
-
-        stage('Deploy Gluetun') {
+        stage('Deploy') {
             steps {
-                echo "Deploying Gluetun using ${env.COMPOSE_FILE}..."
-                withCredentials([
-                    file(credentialsId: 'gluetun-env-file', variable: 'ENV_FILE')
-                ]) {
-                    sh """
-                        echo "[+] Injecting .env from Jenkins secret"
-                        cp "${ENV_FILE}" .env
-
-                        echo "Pulling latest images..."
-                        docker compose -f ${env.COMPOSE_FILE} pull
-
-                        echo "Starting QBittorrent Service..."
-                        # Use -d for detached mode
-                        docker compose -f ${env.COMPOSE_FILE} up -d --remove-orphans --force-recreate
-                    """
-                }
+                composeDeploy(
+                    project: env.APP_NAME,
+                    composeFile: 'docker-compose.yaml',
+                    envFile: 'gluetun-env-file')
             }
         }
-
         stage('Verify VPN Health') {
             steps {
-                echo "[+] Waiting for Gluetun to establish VPN tunnel..."
-                // Logic: Wait up to 60s for the public IP to be detectable inside the container
-                sh """
+                echo '[+] Waiting for Gluetun to establish VPN tunnel...'
+                sh '''
                     timeout 60s bash -c '
                     until docker exec gluetun wget -qO- ifconfig.me/ip; do
                         echo "Waiting for VPN tunnel..."
                         sleep 5
                     done'
-                """
-                echo "[+] VPN Tunnel verified."
+                '''
+                echo '[+] VPN Tunnel verified.'
             }
         }
-
         stage('Trigger Downstream Deploys') {
-            parallel {
-                stage('Trigger Media Stack') {
-                    steps {
-                        echo "[+] Triggering media stack job..."
-                        build job: 'build-docker-app-media-stack', wait: true, propagate: true
-                    }
-                }
+            steps {
+                echo '[+] Triggering media stack job...'
+                build job: 'build-docker-app-media-stack', wait: true, propagate: true
             }
         }
-
         stage('Post-Deploy Check') {
             steps {
                 script {
-                    echo "[+] Verifying project ${env.COMPOSE_PROJECT_NAME}..."
-                    // Get the status of the gluetun container specifically
+                    echo '[+] Verifying project docker-app-gluetun...'
                     def status = sh(script: "docker inspect -f '{{.State.Status}}' gluetun", returnStdout: true).trim()
                     echo "Gluetun status: ${status}"
-                    
                     if (status != 'running') {
                         error "Gluetun is not running (Status: ${status}). Aborting downstream triggers."
                     }
-
-                    // Log the assigned VPN IP for Jenkins console traceability
                     sh "docker exec gluetun wget -qO- ifconfig.me/ip || echo 'Could not fetch IP'"
                 }
             }
@@ -95,28 +66,15 @@ pipeline {
     post {
         always {
             echo 'Pipeline finished. Cleaning up workspace...'
-            // Remove sensitive .env injected from credentials, then wipe the workspace
-            sh 'rm -f .env'
-            cleanWs()
+            pipelineDefaults()
         }
         success {
-            echo 'Gluetun Deployment successful! Downstream triggers initiated.'
-            // Optional: Send a success notification if you want to track stable deploys
-            sh """
-                curl -X POST -H 'Content-type: application/json' \
-                --data '{"text": "✅ Gluetun is UP and Healthy. Triggering SearXNG and qBittorrent..."}' \
-                ${JENKINS_JOB_WEBHOOK_URL}
-            """
+            pipelineDefaults(phase: 'success',
+                text: 'Gluetun is UP and Healthy. Triggering SearXNG and qBittorrent...')
         }
         failure {
             echo 'Deployment failed. Check Gluetun logs for VPN handshake issues.'
-            sh """
-                curl -X POST -H 'Content-type: application/json' \
-                --data '{
-                    "text": "🚨 *Gluetun Deploy Failed!* \nJob: `${env.JOB_NAME}` \nBuild: `${env.BUILD_NUMBER}` \nCheck logs: ${env.BUILD_URL}"
-                }' \
-                ${JENKINS_JOB_WEBHOOK_URL}
-            """
+            pipelineDefaults(phase: 'failure', label: 'Gluetun')
         }
     }
 }

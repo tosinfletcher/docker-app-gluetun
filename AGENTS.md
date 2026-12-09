@@ -8,6 +8,12 @@ Docker Compose stack that runs [Gluetun](https://github.com/qdm12/gluetun) as a
 VPN sidecar gateway for qBittorrent, exposed through Traefik. Deployment is
 driven by Jenkins (`Jenkinsfile`), which notifies Pumble on failure.
 
+## Hard rules
+
+1. **Docs move with the code, same change set.** Any change to behaviour, compose/env variables, defaults, credentials, or the pipeline must update `README.md` **and this `AGENTS.md`** in the same change set, before handoff. Undocumented drift is a defect.
+2. **Pipeline = shared library.** `Jenkinsfile` opens with `@Library('tosinlab-jenkinslib') _` and composes library steps (`checkoutRepo`, `composeDeploy`, `pipelineDefaults`) plus only the app-specific VPN gate and downstream trigger. No inlined checkout/deploy/credential/curl/cleanWs code; all `sh` bodies single-quoted (`'''`) with values via `withEnv`/credentials only. Missing library capability → change the library repo (`~/Projects/jenkins-shared-library`; contract change — its AGENTS.md owns the rules).
+3. Secrets through Jenkins credentials only; the user commits and pushes personally.
+
 ## The golden rule: keep it dynamic
 
 This repo is published for other users. **No site-specific values may be
@@ -49,7 +55,7 @@ network names, resource limits — must come from `.env` via `${VAR}` or
 | `docker-compose.yaml`| The stack. Fully parameterized — see golden rule above.        |
 | `.env.example`       | Documented template; copy to `.env` to deploy.                 |
 | `.env`               | Real values. Git-ignored. Injected by Jenkins at deploy time.  |
-| `Jenkinsfile`        | CI deploy: inject `.env` from Jenkins secret-file credential `gluetun-env-file`, `docker compose pull` + `up -d --remove-orphans --force-recreate`, health check, cleanup, Pumble webhook `jenkins-job-webhook-url`. |
+| `Jenkinsfile`        | CI deploy via `tosinlab-jenkinslib`: `checkoutRepo` → `composeDeploy(composeFile: docker-compose.yaml, envFile: gluetun-env-file)` → VPN exit-IP health gate → triggers `build-docker-app-media-stack` → `pipelineDefaults` cleanup + Pumble webhook `jenkins-job-webhook-url`. |
 | `README.md`          | User-facing docs. Update when variables change.                |
 
 ## CI/deploy notes
