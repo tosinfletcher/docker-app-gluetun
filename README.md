@@ -93,23 +93,15 @@ do not add backslash-escaped quotes or gluetun will crash-loop with
 
 ## Deployment (Jenkins)
 
-`Jenkinsfile` deploys this stack:
+The pipeline is a thin wrapper around `tosinlab-jenkinslib`:
 
-1. **Checkout** — `deleteDir()` + git checkout (`github-access-token`).
-2. **Deploy** — copies the **Secret file** credential `gluetun-env-file` to
-   `.env`, then `docker compose pull` and
-   `up -d --remove-orphans --force-recreate`.
-3. **Verify VPN Health** — waits up to 60 s for `ifconfig.me/ip` to answer
-   inside the container (proves traffic exits the tunnel).
-4. **Trigger Downstream Deploys** — runs `build-docker-app-media-stack`
-   (the stack that joins this container's network namespace).
-5. **Post-Deploy Check** — `docker inspect` must report `running`; success or
-   failure is posted to Pumble via the `jenkins-job-webhook-url` credential.
+1. `checkoutRepo(repo: 'docker-app-gluetun')` — wipe workspace + clone `BRANCH_NAME` (default `main`).
+2. `composeDeploy(composeFile: 'docker-compose.yaml', envFile: 'gluetun-env-file')` — inject the secret file as `.env`, then `pull` + `up -d --remove-orphans --force-recreate`.
+3. VPN health gate — polls `docker exec gluetun wget -qO- ifconfig.me/ip` for up to 60 s; the build fails if the tunnel never returns an IP.
+4. Downstream trigger — `build-docker-app-media-stack` (blocking, propagate), so the media stack only recreates against a healthy tunnel.
+5. Post-deploy status check (`docker inspect -f '{{.State.Status}}' gluetun`) then `post`: `pipelineDefaults()` cleans the workspace (including `.env`); `pipelineDefaults(phase: 'success'/'failure')` posts the Pumble message (`jenkins-job-webhook-url`).
 
-Because the workspace is wiped each build, **every variable the stack needs
-must exist in the `gluetun-env-file` credential** — new variables added to
-`.env.example` must be mirrored there before the next deploy.
-
+Credentials: `github-access-token`, `gluetun-env-file`, `jenkins-job-webhook-url`.
 ## Troubleshooting
 
 | Symptom | Cause / fix |
